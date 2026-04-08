@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>쿵쿵따! 끝말잇기 게임</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Jua: 귀엽고 가독성 좋은 폰트) -->
+    <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Jua', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            light: '#a7f3d0',
+                            DEFAULT: '#34d399',
+                            dark: '#059669',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%);
+            background-attachment: fixed;
+        }
+
+        /* 프로그레스 바 부드러운 전환 효과 */
+        #timer-bar {
+            transition: width 1s linear, background-color 0.3s ease;
+        }
+
+        /* 단어 등장 애니메이션 */
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-animation {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* 에러 흔들림 애니메이션 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-5px); }
+            40%, 80% { transform: translateX(5px); }
+        }
+        .shake-animation {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        /* 토스트 메시지 트랜지션 */
+        .toast-enter {
+            opacity: 1 !important;
+            transform: translateY(0) !important;
+        }
+        
+        /* 둥글고 입체적인 버튼 스타일 */
+        .btn-3d {
+            transition: all 0.1s;
+            box-shadow: 0 4px 0 #059669;
+        }
+        .btn-3d:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 #059669;
+        }
+        .btn-3d:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            box-shadow: 0 4px 0 #9ca3af;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- 메인 게임 컨테이너 -->
+    <div class="bg-white rounded-3xl shadow-xl w-full max-w-md overflow-hidden relative border-4 border-gray-100">
+        
+        <!-- 헤더 영역 -->
+        <div class="bg-brand text-white p-6 text-center relative">
+            <h1 class="text-3xl tracking-wide flex items-center justify-center gap-2">
+                <i class="ph-fill ph-game-controller text-4xl"></i>
+                우당탕탕 끝말잇기
+            </h1>
+            <div class="absolute top-4 right-6 bg-white/20 px-3 py-1 rounded-full text-sm">
+                점수: <span id="score-display" class="font-bold text-yellow-300 text-lg">0</span>
+            </div>
+        </div>
+
+        <!-- 타이머 영역 -->
+        <div class="bg-gray-200 h-4 w-full relative">
+            <div id="timer-bar" class="h-full bg-blue-400 w-full"></div>
+            <div id="timer-text" class="absolute inset-0 flex items-center justify-center text-xs text-gray-700 font-bold drop-shadow-sm">
+                15초
+            </div>
+        </div>
+
+        <!-- 게임 화면 -->
+        <div class="p-6 flex flex-col items-center gap-6">
+            
+            <!-- 제시어 표시 -->
+            <div class="text-center w-full">
+                <p class="text-gray-500 mb-2">현재 제시어</p>
+                <div id="current-word-display" class="text-6xl text-gray-800 tracking-widest pop-animation py-4 border-b-4 border-dashed border-brand-light w-full">
+                    우주선
+                </div>
+            </div>
+
+            <!-- 입력 영역 -->
+            <div class="w-full relative">
+                <form id="word-form" class="flex gap-2">
+                    <input type="text" id="word-input" 
+                        class="flex-1 text-2xl p-4 border-4 border-gray-200 rounded-2xl focus:outline-none focus:border-brand transition-colors text-center"
+                        placeholder="단어를 입력하세요!" autocomplete="off">
+                    <button type="submit" id="submit-btn" 
+                        class="btn-3d bg-brand text-white px-6 rounded-2xl text-2xl flex items-center justify-center">
+                        <i class="ph-bold ph-paper-plane-right"></i>
+                    </button>
+                </form>
+                
+                <!-- ✨ AI 힌트 버튼 추가 -->
+                <div class="mt-3 text-right w-full">
+                    <button type="button" id="hint-btn" class="text-sm font-bold text-purple-600 bg-purple-100 px-4 py-2 rounded-xl shadow-sm hover:bg-purple-200 transition-colors btn-3d inline-flex items-center gap-1">
+                        ✨ AI 힌트 찬스! (남은 횟수: <span id="hint-count">3</span>)
+                    </button>
+                </div>
+
+                <!-- 토스트 메시지 -->
+                <div id="toast-message" class="absolute -top-12 left-1/2 -translate-x-1/2 bg-red-500 text-white px-4 py-2 rounded-xl text-sm whitespace-nowrap opacity-0 transform -translate-y-4 transition-all duration-300 pointer-events-none z-10 shadow-lg flex items-center gap-2">
+                    <i class="ph-fill ph-warning-circle text-lg"></i>
+                    <span id="toast-text">메시지</span>
+                </div>
+            </div>
+
+            <!-- 단어 기록 (히스토리) -->
+            <div class="w-full bg-gray-50 rounded-xl p-4 h-32 overflow-y-auto border-2 border-gray-100">
+                <p class="text-sm text-gray-400 mb-2 flex items-center gap-1">
+                    <i class="ph-bold ph-clock-counter-clockwise"></i> 사용된 단어들
+                </p>
+                <div id="word-history" class="flex flex-wrap gap-2 text-gray-600">
+                    <!-- 기록이 여기에 추가됨 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 로딩 오버레이 (API 검증 중) -->
+        <div id="loading-overlay" class="absolute inset-0 bg-white/90 hidden items-center justify-center z-20 rounded-3xl backdrop-blur-sm">
+            <div class="flex flex-col items-center gap-3 text-purple-600 text-center">
+                <div class="text-5xl animate-bounce">✨</div>
+                <p id="loading-text" class="text-xl font-bold animate-pulse">AI 사전에게 물어보는 중...</p>
+                <p class="text-sm text-gray-500">똑똑한 제미나이가 생각하고 있어요!</p>
+            </div>
+        </div>
+
+        <!-- 게임 오버 모달 -->
+        <div id="game-over-modal" class="absolute inset-0 bg-black/60 hidden items-center justify-center z-30 opacity-0 transition-opacity duration-300">
+            <div class="bg-white p-8 rounded-3xl max-w-sm w-11/12 text-center transform scale-95 transition-transform duration-300 border-4 border-brand">
+                <div class="text-6xl mb-4">😢</div>
+                <h2 id="game-over-title" class="text-3xl text-gray-800 mb-2">게임 오버!</h2>
+                <p id="game-over-reason" class="text-gray-500 mb-6 text-lg">시간이 초과되었습니다.</p>
+                <div class="bg-gray-100 p-4 rounded-xl mb-6">
+                    <p class="text-gray-500">최종 점수</p>
+                    <p id="final-score" class="text-4xl text-brand font-bold">0</p>
+                </div>
+                <button id="restart-btn" class="btn-3d bg-brand text-white w-full py-4 rounded-xl text-2xl">
+                    다시 하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 게임 설정 및 데이터 ---
+        const TIME_LIMIT = 15;
+        const INITIAL_WORD = "우주선";
+        
+        // 1. 한방 단어 블랙리스트 (게임을 끝내버리는 끝글자)
+        const BLACKLIST_ENDINGS = ['륨', '슘', '끠', '릇', '쁨', '늄', '튬', '꾼', '깅', '녘', '틱', '득', '즘', '늬', '꾼', '릇'];
+        
+        // 2. 두음법칙 맵 (자주 쓰이는 변환)
+        const DUEUM_MAP = {
+            '라': '나', '락': '낙', '란': '난', '랄': '날', '람': '남', '랍': '납', '랑': '낭',
+            '래': '내', '랭': '냉',
+            '녀': '여', '년': '연', '녈': '열', '념': '염', '녕': '영',
+            '로': '노', '록': '녹', '론': '논', '롱': '농',
+            '료': '요', '룡': '용',
+            '루': '누', '류': '유', '륜': '윤', '률': '율',
+            '르': '느', '름': '늠', '릉': '능',
+            '리': '이', '린': '인', '림': '임', '립': '입', '력': '역', '련': '연', '렬': '열', '렴': '염', '령': '영', '례': '예'
+        };
+
+        // 상태 변수
+        let currentWord = INITIAL_WORD;
+        let score = 0;
+        let timeLeft = TIME_LIMIT;
+        let timerInterval = null;
+        let usedWords = new Set([INITIAL_WORD]);
+        let isChecking = false; // API 검증 중복 방지
+        let hintsLeft = 3;
+
+        // ✨ Gemini API 설정
+        const apiKey = "";
+
+        // DOM 요소
+        const wordDisplay = document.getElementById('current-word-display');
+        const wordInput = document.getElementById('word-input');
+        const wordForm = document.getElementById('word-form');
+        const scoreDisplay = document.getElementById('score-display');
+        const timerBar = document.getElementById('timer-bar');
+        const timerText = document.getElementById('timer-text');
+        const wordHistoryContainer = document.getElementById('word-history');
+        const submitBtn = document.getElementById('submit-btn');
+        const hintBtn = document.getElementById('hint-btn');
+        const hintCount = document.getElementById('hint-count');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingText = document.getElementById('loading-text');
+        const toastMessage = document.getElementById('toast-message');
+        const toastText = document.getElementById('toast-text');
+        
+        const gameOverModal = document.getElementById('game-over-modal');
+        const gameOverTitle = document.getElementById('game-over-title');
+        const gameOverReason = document.getElementById('game-over-reason');
+        const finalScore = document.getElementById('final-score');
+        const restartBtn = document.getElementById('restart-btn');
+
+        // --- 초기화 및 시작 ---
+        function initGame() {
+            currentWord = INITIAL_WORD;
+            score = 0;
+            usedWords = new Set([INITIAL_WORD]);
+            isChecking = false;
+            hintsLeft = 3;
+            
+            updateDisplay();
+            wordHistoryContainer.innerHTML = `<div class="mb-2"><span class="bg-gray-200 px-3 py-1 rounded-full text-lg">${INITIAL_WORD}</span></div>`;
+            
+            hintCount.innerText = hintsLeft;
+            hintBtn.disabled = false;
+
+            hideGameOver();
+            startTimer();
+            wordInput.value = '';
+            wordInput.focus();
+        }
+
+        // --- 타이머 로직 ---
+        function startTimer() {
+            clearInterval(timerInterval);
+            timeLeft = TIME_LIMIT;
+            updateTimerUI();
+
+            timerInterval = setInterval(() => {
+                timeLeft -= 1;
+                updateTimerUI();
+
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    triggerGameOver("앗! 시간이 다 지났어요 ⏰");
+                }
+            }, 1000);
+        }
+
+        function updateTimerUI() {
+            const percentage = (timeLeft / TIME_LIMIT) * 100;
+            timerBar.style.width = `${percentage}%`;
+            timerText.innerText = `${timeLeft}초`;
+
+            // 시간에 따른 색상 변화
+            if (percentage > 50) {
+                timerBar.className = 'h-full bg-brand w-full';
+            } else if (percentage > 20) {
+                timerBar.className = 'h-full bg-yellow-400 w-full';
+            } else {
+                timerBar.className = 'h-full bg-red-500 w-full';
+            }
+        }
+
+        // --- 게임 진행 로직 ---
+        function updateDisplay() {
+            wordDisplay.innerText = currentWord;
+            scoreDisplay.innerText = score;
+            
+            // 애니메이션 재실행
+            wordDisplay.classList.remove('pop-animation');
+            void wordDisplay.offsetWidth; // 리플로우 강제 발생
+            wordDisplay.classList.add('pop-animation');
+        }
+
+        function showToast(message, type = 'error') {
+            toastText.innerText = message;
+            
+            if (type === 'error') {
+                toastMessage.classList.remove('bg-blue-500');
+                toastMessage.classList.add('bg-red-500');
+                wordForm.classList.remove('shake-animation');
+                void wordForm.offsetWidth;
+                wordForm.classList.add('shake-animation');
+            } else {
+                toastMessage.classList.remove('bg-red-500');
+                toastMessage.classList.add('bg-blue-500');
+            }
+
+            toastMessage.classList.add('toast-enter');
+            
+            setTimeout(() => {
+                toastMessage.classList.remove('toast-enter');
+            }, 2000);
+        }
+
+        // --- ✨ Gemini API 호출 공통 로직 ---
+        async function callGemini(prompt, schema) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: schema
+                }
+            };
+
+            const maxRetries = 3;
+            const delays = [1000, 2000, 4000];
+
+            for (let i = 0; i <= maxRetries; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    
+                    const result = await response.json();
+                    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (!text) throw new Error("No text in response");
+                    
+                    return JSON.parse(text);
+                } catch (e) {
+                    if (i === maxRetries) {
+                        console.error("Gemini API Error after retries:", e);
+                        return null;
+                    }
+                    await new Promise(r => setTimeout(r, delays[i]));
+                }
+            }
+        }
+
+        // ✨ AI 단어 검증 (사전 역할)
+        async function fetchWordInfo(word) {
+            const schema = {
+                type: "OBJECT",
+                properties: {
+                    isValid: { type: "BOOLEAN", description: "주어진 단어가 실제로 존재하고 표준국어대사전에 등재된 '명사'이면 true, 아니면 false" },
+                    meaning: { type: "STRING", description: "해당 단어의 뜻을 초등학생이 이해하기 쉽게 1문장으로 설명해주세요. 만약 isValid가 false라면 그 이유를 친절하게 알려주세요." }
+                },
+                required: ["isValid", "meaning"]
+            };
+            
+            const prompt = `사용자가 끝말잇기 게임에서 '${word}'라는 단어를 냈습니다. 이 단어가 실제로 존재하는 한국어 '명사'인가요? 초등학생 눈높이에 맞춰 정확하게 판별하고 뜻을 알려주세요.`;
+            
+            const result = await callGemini(prompt, schema);
+            
+            // API 실패 시 Fallback 로직
+            if (!result) {
+                return { isValid: word.length >= 3, meaning: "AI 사전에 일시적으로 연결할 수 없지만, 일단 통과시켜 줄게요!" };
+            }
+            
+            return result;
+        }
+
+        // ✨ AI 힌트 찬스 로직
+        async function handleHint() {
+            if (hintsLeft <= 0 || isChecking) return;
+            
+            clearInterval(timerInterval); // 타이머 멈춤
+            isChecking = true;
+            loadingText.innerText = "✨ AI가 힌트를 찾는 중...";
+            loadingOverlay.style.display = 'flex';
+            
+            const lastChar = currentWord.slice(-1);
+            const allowedFirstChar = DUEUM_MAP[lastChar];
+            const usedWordsArray = Array.from(usedWords);
+            
+            const schema = {
+                type: "OBJECT",
+                properties: {
+                    word: { type: "STRING", description: "추천하는 3글자 이상의 명사" },
+                    meaning: { type: "STRING", description: "해당 단어의 뜻 (초등학생 눈높이)" }
+                },
+                required: ["word", "meaning"]
+            };
+
+            const prompt = `끝말잇기 게임 중입니다. 제시어의 마지막 글자는 '${lastChar}'입니다. 
+${allowedFirstChar ? `두음법칙이 적용되어 '${allowedFirstChar}'로 시작해도 됩니다.` : ''}
+'${lastChar}'${allowedFirstChar ? ` 또는 '${allowedFirstChar}'` : ''}로 시작하는 3글자 이상의 한국어 '명사'를 딱 하나만 추천해주세요.
+조건:
+1. 다음 글자들로 끝나는 한방 단어는 절대 추천하지 마세요: ${BLACKLIST_ENDINGS.join(', ')}
+2. 다음 단어들은 이미 사용되었으니 추천하지 마세요: ${usedWordsArray.join(', ')}`;
+
+            const result = await callGemini(prompt, schema);
+            
+            isChecking = false;
+            loadingOverlay.style.display = 'none';
+            
+            if (result && result.word) {
+                hintsLeft--;
+                hintCount.innerText = hintsLeft;
+                if (hintsLeft === 0) hintBtn.disabled = true;
+                
+                // 단어를 입력창에 채워줌
+                wordInput.value = result.word;
+                showToast(`✨ 힌트 도착! 뜻: ${result.meaning}`, 'success');
+            } else {
+                showToast("앗! AI도 힌트를 찾지 못했어요 😢 (횟수 차감 안 됨)", "error");
+            }
+            
+            wordInput.focus();
+            startTimer(); // 타이머 재개
+        }
+
+        // --- 입력 검증 ---
+        async function handleWordSubmit(e) {
+            e.preventDefault();
+            if (isChecking) return;
+            
+            const inputWord = wordInput.value.trim();
+            wordInput.value = '';
+
+            if (!inputWord) return;
+
+            // 1. 글자 수 체크 (조건: 3글자 이상)
+            if (inputWord.length < 3) {
+                showToast("3글자 이상 입력해주세요!");
+                return;
+            }
+
+            // 2. 끝말잇기 규칙 체크 (두음법칙 포함)
+            const lastChar = currentWord.slice(-1);
+            const firstChar = inputWord.charAt(0);
+            const allowedFirstChar = DUEUM_MAP[lastChar]; // 두음법칙 적용 글자
+
+            if (firstChar !== lastChar && firstChar !== allowedFirstChar) {
+                if (allowedFirstChar) {
+                    showToast(`'${lastChar}' 또는 '${allowedFirstChar}'(으)로 시작해야 해요!`);
+                } else {
+                    showToast(`'${lastChar}'(으)로 시작해야 해요!`);
+                }
+                return;
+            }
+
+            // 3. 중복 단어 체크
+            if (usedWords.has(inputWord)) {
+                showToast("이미 사용한 단어입니다!");
+                return;
+            }
+
+            // 4. 한방 단어 방지 (블랙리스트 체크)
+            const newLastChar = inputWord.slice(-1);
+            if (BLACKLIST_ENDINGS.includes(newLastChar)) {
+                showToast(`앗! '${newLastChar}'(은)는 한방 단어라 쓸 수 없어요! 🚫`);
+                return;
+            }
+
+            // 5. ✨ Gemini AI 사전 검증
+            clearInterval(timerInterval); // 검증하는 동안 타이머 일시정지
+            isChecking = true;
+            loadingText.innerText = "✨ AI 사전에게 물어보는 중...";
+            loadingOverlay.style.display = 'flex';
+            wordInput.disabled = true;
+            submitBtn.disabled = true;
+
+            const wordInfo = await fetchWordInfo(inputWord);
+
+            isChecking = false;
+            loadingOverlay.style.display = 'none';
+            wordInput.disabled = false;
+            submitBtn.disabled = false;
+            wordInput.focus();
+
+            if (!wordInfo.isValid) {
+                showToast(wordInfo.meaning || "사전에 없는 단어이거나 명사가 아니에요.");
+                startTimer(); // 타이머 재개
+                return;
+            }
+
+            // --- 정답 처리 ---
+            score += 10;
+            currentWord = inputWord;
+            usedWords.add(inputWord);
+            
+            // ✨ 히스토리 추가 (AI가 알려준 뜻 포함)
+            const historyHtml = `
+                <div class="mb-3 animate-fade-in pop-animation">
+                    <span class="text-gray-400 font-bold mx-1">></span>
+                    <span class="bg-brand-light text-brand-dark px-3 py-1 rounded-full text-lg shadow-sm">${inputWord}</span>
+                    <p class="text-xs text-gray-500 mt-1 ml-6 bg-white p-2 rounded border border-gray-100 shadow-sm whitespace-normal">
+                        ✨ ${wordInfo.meaning}
+                    </p>
+                </div>
+            `;
+            wordHistoryContainer.insertAdjacentHTML('beforeend', historyHtml);
+            wordHistoryContainer.scrollTop = wordHistoryContainer.scrollHeight; // 스크롤 맨 아래로
+
+            updateDisplay();
+            startTimer(); // 타이머 리셋
+        }
+
+        // --- 게임 오버 및 재시작 ---
+        function triggerGameOver(reason) {
+            clearInterval(timerInterval);
+            wordInput.blur();
+            
+            gameOverReason.innerText = reason;
+            finalScore.innerText = `${score}점`;
+            
+            gameOverModal.style.display = 'flex';
+            setTimeout(() => {
+                gameOverModal.classList.remove('opacity-0');
+                gameOverModal.querySelector('div').classList.remove('scale-95');
+            }, 10);
+        }
+
+        function hideGameOver() {
+            gameOverModal.classList.add('opacity-0');
+            gameOverModal.querySelector('div').classList.add('scale-95');
+            setTimeout(() => {
+                gameOverModal.style.display = 'none';
+            }, 300);
+        }
+
+        // --- 이벤트 리스너 ---
+        wordForm.addEventListener('submit', handleWordSubmit);
+        restartBtn.addEventListener('click', initGame);
+        hintBtn.addEventListener('click', handleHint);
+
+        // 첫 시작
+        initGame();
+
+    </script>
+</body>
+</html>
